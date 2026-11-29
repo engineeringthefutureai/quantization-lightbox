@@ -62,21 +62,93 @@ for (const m of METHODS) {
 
 function segment(id, key, parse) {
   const seg = $(id);
+  if (!seg) return;
   seg.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
-    state[key] = parse(b.dataset.v); key === "view" ? render() : key === "mch" ? microscope() : schedule();
+    state[key] = parse(b.dataset.v);
+    if (key === "view") render();
+    else if (key === "mch" || key === "mview") microscope();
+    else schedule();
+  });
+}
+function syncBitsSlider() {
+  const el = $("bits"), v = +el.value, min = +el.min || 1, max = +el.max || 8;
+  el.style.setProperty("--pct", ((v - min) / (max - min) * 100).toFixed(2) + "%");
+  $("bitsOut").textContent = v;
+}
+function setActiveSource(id) {
+  ["sample", "wizard", "pick"].forEach(k => {
+    const el = $(k);
+    if (el) el.setAttribute("aria-pressed", k === id);
   });
 }
 segment("blockSeg", "B", Number);
 segment("viewSeg", "view", String);
-$("bits").addEventListener("input", () => { state.bits = +$("bits").value; $("bitsOut").textContent = state.bits; schedule(); });
+syncBitsSlider();
+$("bits").addEventListener("input", () => { state.bits = +$("bits").value; syncBitsSlider(); schedule(); });
 $("pick").onclick = () => $("file").click();
-$("file").onchange = e => e.target.files[0] && loadFile(e.target.files[0]);
-$("sample").onclick = () => loadURL(SAMPLE);
-$("wizard").onclick = () => loadURL(WIZARD);
+$("file").onchange = e => { if (e.target.files[0]) { setActiveSource("pick"); loadFile(e.target.files[0]); } };
+$("sample").onclick = () => { setActiveSource("sample"); loadURL(SAMPLE); };
+$("wizard").onclick = () => { setActiveSource("wizard"); loadURL(WIZARD); };
+
+let dragDepth = 0;
+const dropOverlay = $("dropOverlay");
+addEventListener("dragenter", e => {
+  if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) {
+    e.preventDefault();
+    dragDepth++;
+    if (dropOverlay) dropOverlay.classList.add("active");
+  }
+});
 addEventListener("dragover", e => e.preventDefault());
-addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && f.type.startsWith("image/")) loadFile(f); });
+addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0 && dropOverlay) dropOverlay.classList.remove("active");
+});
+addEventListener("drop", e => {
+  e.preventDefault();
+  dragDepth = 0;
+  if (dropOverlay) dropOverlay.classList.remove("active");
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith("image/")) { setActiveSource("pick"); loadFile(f); }
+});
+
+// ---------- workspace tabs & theme ----------
+function setTab(name) {
+  const tabs = $("workspaceTabs");
+  if (!tabs) return;
+  tabs.querySelectorAll('[role="tab"]').forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
+  document.querySelectorAll(".tab-panel").forEach(p => { p.hidden = p.dataset.panel !== name; });
+  window.scrollTo({top: 0, behavior: "smooth"});
+}
+if ($("workspaceTabs")) {
+  $("workspaceTabs").addEventListener("click", e => {
+    const b = e.target.closest('[role="tab"]');
+    if (b) setTab(b.dataset.tab);
+  });
+}
+document.querySelectorAll("[data-jump]").forEach(b => {
+  b.addEventListener("click", () => setTab(b.dataset.jump));
+});
+
+const isDark = () => document.documentElement.dataset.theme === "dark";
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#111214" : "#f6f5f1");
+  try { localStorage.setItem("ql-theme", theme); } catch {}
+}
+try {
+  const saved = localStorage.getItem("ql-theme");
+  if (saved === "dark" || saved === "light") applyTheme(saved);
+} catch {}
+if ($("themeToggle")) {
+  $("themeToggle").addEventListener("click", () => {
+    applyTheme(isDark() ? "light" : "dark");
+    if (state.ch) microscope();
+  });
+}
 
 // ---------- loading ----------
 function loadFile(f) { const u = URL.createObjectURL(f); loadURL(u, () => URL.revokeObjectURL(u)); }
@@ -244,11 +316,15 @@ function focusBox() {
 }
 function drawMarkers() {
   const [x, y] = focusBox();
-  $("where").textContent = state.focus ? `x ${x + WIN/2}, y ${y + WIN/2}` : "center";
+  const label = state.focus ? `x ${x + WIN/2}, y ${y + WIN/2}` : "center";
+  $("where").textContent = label;
+  if ($("where2")) $("where2").textContent = label;
   for (const m of METHODS) {
     const {ctx} = cards[m.id]; ctx.putImageData(images[m.id], 0, 0);
     if (!hideOrangeFrame) {
-      ctx.strokeStyle = "#f2b44c"; ctx.lineWidth = Math.max(2, state.W / 300); ctx.strokeRect(x + .5, y + .5, WIN, WIN);
+      const lw = Math.max(2, state.W / 300);
+      ctx.strokeStyle = "rgba(0,0,0,0.65)"; ctx.lineWidth = lw + 2; ctx.strokeRect(x + .5, y + .5, WIN, WIN);
+      ctx.strokeStyle = "#eab04d"; ctx.lineWidth = lw; ctx.strokeRect(x + .5, y + .5, WIN, WIN);
     }
   }
 }
@@ -339,11 +415,12 @@ function inspect() {
 
 
 // ---------- microscope ----------
-state.mch = 0; state.sel = null;
+state.mch = 0; state.sel = null; state.mview = "block";
 segment("chanSeg", "mch", Number);
+segment("scopeMethodSeg", "mview", String);
 const CH = ["red", "green", "blue"];
 const mixc = (a, b, t) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",")})`;
-const PANEL = [22, 20, 28], AMBER = [242, 180, 76], NEG = [127, 178, 255], POS = [255, 122, 89];
+const PANEL = [20, 22, 26], AMBER = [234, 176, 77], NEG = [108, 166, 240], POS = [244, 114, 94];
 const esc = t => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 function chanCell(val, k) {
   const c = [0, 0, 0]; c[k] = Math.round(val);
@@ -387,7 +464,7 @@ function metaBlockHTML(g, b, bxCount, mixed, baseBits, hl) {
 }
 const FP16_NOTE = `<p class="note"><b>Why fp16.</b> A block's step and minimum are arbitrary real numbers, so they have to be stored as floats, and 16 bits is the smallest standard float: IEEE 754 half precision, value = ± (1 + mantissa/1024) × 2^(exponent − 15). The 10-bit mantissa gives about three significant digits, plenty for a scale, and the exponent lets the same 16 bits describe a step of 0.0001 or 100. A 32-bit float would double the metadata cost for no visible gain. GGUF made the same choice: Q4_0, Q4_1 and Q8_0 keep one fp16 scale per 32 weights, and k-quants keep fp16 numbers per 256-weight super-block. Rounding the scale to fp16 is itself a tiny extra quantization, which is why the equations below use these exact values.</p>`;
 
-const BM_COL = {lo: [127, 178, 255], mid: [120, 112, 138], hi: [242, 180, 76]};
+const BM_COL = {lo: [108, 166, 240], mid: [110, 116, 130], hi: [234, 176, 77]};
 function bitMapHTML() {
   const b = state.bits, n = state.mix.length, cnt = {};
   state.mix.forEach(w => cnt[w] = (cnt[w] || 0) + 1);
@@ -494,21 +571,29 @@ function microscope() {
   const blockOf = i => Math.floor((y0 + Math.floor(i / P)) / B) * bx + Math.floor((x0 + (i % P)) / B);
   const sel = state.sel;
 
+  const dark = isDark();
+  const PNL = dark ? [24, 26, 30] : [244, 242, 237];
+  const AMB = dark ? [229, 169, 76] : [217, 119, 6];
+  const NCOL = dark ? [96, 165, 250] : [37, 99, 235];
+  const PCOL = dark ? [244, 114, 94] : [220, 38, 38];
+  const cellFg = (t, thresh) => dark ? (t > thresh ? "#111214" : "#f4f4f5") : (t > thresh ? "#ffffff" : "#18181b");
+
   let html = `<div class="mrow"><div class="mrow-head"><h3 class="name">Original</h3><span class="meta">${P} × ${P} px × 8 bits = ${NN * 8} bits</span></div><p class="llm"><span class="lbl">In LLMs</span> The unquantized weights: <b>F16</b> or <b>BF16</b> in GGUF, or the original safetensors.</p><div class="trio">`;
   html += matrix("Raw bytes, 0–255", orig, x => ({...chanCell(x, k), text: x, bin: binHTML(x, 8)}), toTSV(orig), null, i => sel && sel.i === i ? "hl" : "");
   html += `<div class="side"><p>These are the bytes as the image stores them: one number per pixel for the ${CH[k]} channel, 0 is off and 255 is full brightness. Each square is colored by its own value, so the grid is literally the patch magnified.</p>
-    <p><b>Stored</b> shows the integer codes a quantized file keeps, colored from <span class="swatch" style="background:rgb(${PANEL})"></span>0 to <span class="swatch" style="background:rgb(${AMBER})"></span>the largest code. Below each method, the metadata the decoder also needs is drawn bit by bit; hover or tap a byte to see what it encodes.</p>
-    <p><b>Decoded</b> is what you get back on the same 0–255 scale. <b>Error</b> is decoded minus original: <span class="swatch" style="background:rgb(${NEG})"></span>came out darker, <span class="swatch" style="background:rgb(${POS})"></span>came out brighter, colors saturating at ±48.</p>
+    <p><b>Stored</b> shows the integer codes a quantized file keeps, colored from <span class="swatch" style="background:rgb(${PNL})"></span>0 to <span class="swatch" style="background:rgb(${AMB})"></span>the largest code. Below each method, the metadata the decoder also needs is drawn bit by bit.</p>
+    <p><b>Decoded</b> is what you get back on the same 0–255 scale. <b>Error</b> is decoded minus original: <span class="swatch" style="background:rgb(${NCOL})"></span>came out darker, <span class="swatch" style="background:rgb(${PCOL})"></span>came out brighter, colors saturating at ±48.</p>
     <p><b>Click any pixel</b> in a method's grids to see the exact equations that produced it.</p></div>`;
   html += `</div></div>`;
 
-  const defs = [
+  const allDefs = [
     {id: "naive", name: "Naive uniform grid", grid: null, llm: LLM_TEXT.naive},
     {id: "block", name: "Block-wise scale", grid: "uni", llm: LLM_TEXT.block},
     {id: "diff", name: "Block + error diffusion", grid: "uni", diffuse: true, llm: LLM_TEXT.diff},
     {id: "mixed", name: "Mixed precision", grid: "mix", llm: LLM_TEXT.mixed},
     {id: "mixdiff", name: "Mixed + diffusion", grid: "mix", diffuse: true, llm: LLM_TEXT.mixdiff},
   ];
+  const defs = state.mview === "all" ? allDefs : allDefs.filter(d => d.id === state.mview);
   for (const d of defs) {
     const qch = state.out[d.id].q[k];
     const dec01 = Array.from({length: NN}, (_, i) => at(qch, i));
@@ -539,17 +624,18 @@ function microscope() {
     const nbs = new Set();
     if (isSel && d.diffuse) { const r = Math.floor(si / P), c = si % P; [[0, 1], [1, -1], [1, 0], [1, 1]].forEach(([dr, dc]) => { const rr = r + dr, cc = c + dc; if (rr < P && cc >= 0 && cc < P) nbs.add(rr * P + cc); }); }
     const cls = i => i === si ? "hl" : nbs.has(i) ? "nb" : "";
+    const showBitMap = d.id === "mixed" || (d.id === "mixdiff" && state.mview === "mixdiff");
 
     html += `<div class="mrow"><div class="mrow-head"><h3 class="name">${d.name}</h3></div>
-      <p class="llm"><span class="lbl">In LLMs</span> ${d.llm(bits, ((state.cost[d.id].payload + state.cost[d.id].meta) / state.cost.N).toFixed(2))}</p>${d.id === "mixed" ? bitMapHTML() : d.id === "mixdiff" ? `<p class="note">Uses the same bit-width map as mixed precision above.</p>` : ""}
+      <p class="llm"><span class="lbl">In LLMs</span> ${d.llm(bits, ((state.cost[d.id].payload + state.cost[d.id].meta) / state.cost.N).toFixed(2))}</p>${showBitMap ? bitMapHTML() : d.id === "mixdiff" ? `<p class="note">Uses the same bit-width map as mixed precision above.</p>` : ""}
       <div class="arith mono"><span class="c">${codeExpr} = ${codeBits} code bits</span> + <span class="m">${metaExpr}</span> = ${+total.toFixed(2)} bits → ${(total / NN).toFixed(2)} bits/value<br><span class="dim">mean |error| ${mae.toFixed(1)} · max ${mx} · RMSE ${rmse.toFixed(1)}</span></div><div class="trio">`;
     const widths = [...groups.keys()].sort().join("/");
     html += matrix(`Stored codes (${widths} bit${widths === "1" ? "" : "s"})`, codes,
-      (q, i) => { const t = Lof[i] ? q / Lof[i] : 0; return {bg: mixc(PANEL, AMBER, t), fg: t > .55 ? "#000" : "#ece8f2", text: bw[i] ? q : "–", bin: bw[i] ? binHTML(q, bw[i]) : null}; },
+      (q, i) => { const t = Lof[i] ? q / Lof[i] : 0; return {bg: mixc(PNL, AMB, t), fg: cellFg(t, dark ? .55 : .48), text: bw[i] ? q : "–", bin: bw[i] ? binHTML(q, bw[i]) : null}; },
       toTSV(codes), d.id, cls);
     html += matrix("Decoded, 0–255", dec, x => ({...chanCell(x, k), text: x, bin: binHTML(x, 8)}), toTSV(dec), d.id, i => i === si ? "hl" : "");
     html += matrix("Error, decoded − original", err,
-      e => { const t = Math.min(1, Math.abs(e) / 48); return {bg: mixc(PANEL, e < 0 ? NEG : POS, t), fg: t > .6 ? "#000" : "#ece8f2", text: e === 0 ? "0" : sgn(e)}; },
+      e => { const t = Math.min(1, Math.abs(e) / 48); return {bg: mixc(PNL, e < 0 ? NCOL : PCOL, t), fg: cellFg(t, dark ? .58 : .45), text: e === 0 ? "0" : sgn(e)}; },
       toTSV(err), d.id, i => i === si ? "hl" : "");
     html += `</div>`;
 
@@ -560,8 +646,8 @@ function microscope() {
       const selB = isSel ? blockOf(si) : -1;
       const strips = [...blocks.keys()].map(b => metaBlockHTML(g, b, bx, d.grid === "mix", bits, selB < 0 ? "" : b === selB ? "hl" : "dim")).join("");
       html += `<div class="metawrap"><span class="lbl">Metadata, bit by bit</span>
-        <div class="legend-fields"><span><span class="swatch" style="background:#3a3546"></span>sign</span><span><span class="swatch" style="background:#2f5c9e"></span>exponent</span><span><span class="swatch" style="background:#9cc3ff"></span>mantissa</span>${d.grid === "mix" ? `<span><span class="swatch" style="background:var(--accent)"></span>width tag</span>` : ""}</div>
-        <div class="strips">${strips}</div>${d.id === "block" ? FP16_NOTE : ""}</div>`;
+        <div class="legend-fields"><span><span class="swatch" style="background:var(--b-sign-bg)"></span>sign</span><span><span class="swatch" style="background:var(--b-exp-bg)"></span>exponent</span><span><span class="swatch" style="background:var(--b-man-bg)"></span>mantissa</span>${d.grid === "mix" ? `<span><span class="swatch" style="background:var(--b-tag-bg)"></span>width tag</span>` : ""}</div>
+        <div class="strips">${strips}</div>${d.id === "block" || state.mview !== "all" ? FP16_NOTE : ""}</div>`;
     }
 
     // equations for the selected pixel
