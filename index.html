@@ -5,13 +5,55 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Quantization Lightbox</title>
   <meta name="description" content="Weight quantization, shown on pixels. An interactive visualizer comparing uniform, block-wise, error diffusion, and mixed-precision quantization schemes.">
-  <meta name="theme-color" content="#f7f6f2">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#f6f5f1">
+  <link rel="canonical" href="https://quantization-lightbox.engineeringthefuture.ai/">
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="LLMs.txt">
   <meta property="og:title" content="Quantization Lightbox">
   <meta property="og:description" content="Weight quantization, shown on pixels. An interactive visualizer comparing uniform, block-wise, error diffusion, and mixed-precision quantization schemes.">
   <meta property="og:type" content="website">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:url" content="https://quantization-lightbox.engineeringthefuture.ai/">
+  <meta property="og:site_name" content="Quantization Lightbox">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:image" content="https://quantization-lightbox.engineeringthefuture.ai/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Quantization Lightbox preview comparing 8-bit original and 2-bit block-wise quantized renderings of the Wizard illustration">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Quantization Lightbox">
   <meta name="twitter:description" content="Weight quantization, shown on pixels. An interactive visualizer comparing uniform, block-wise, error diffusion, and mixed-precision quantization schemes.">
+  <meta name="twitter:image" content="https://quantization-lightbox.engineeringthefuture.ai/og-image.png">
+  <meta name="twitter:image:alt" content="Quantization Lightbox preview comparing 8-bit original and 2-bit block-wise quantized renderings of the Wizard illustration">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Quantization Lightbox",
+    "alternateName": "Weight quantization, shown on pixels",
+    "url": "https://quantization-lightbox.engineeringthefuture.ai/",
+    "description": "Weight quantization, shown on pixels. An interactive visualizer comparing uniform, block-wise, error diffusion, and mixed-precision quantization schemes at 1 to 8 bits.",
+    "applicationCategory": "EducationalApplication",
+    "applicationSubCategory": "Machine Learning Visualization",
+    "operatingSystem": "Any",
+    "browserRequirements": "Requires JavaScript and HTML5 Canvas",
+    "isAccessibleForFree": true,
+    "inLanguage": "en",
+    "image": "https://quantization-lightbox.engineeringthefuture.ai/og-image.png",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "featureList": [
+      "1-bit to 8-bit weight quantization comparison",
+      "Uniform, block-wise, Floyd-Steinberg error diffusion, and mixed-precision schemes",
+      "GGUF, GPTQ, and EXL2 counterpart mapping",
+      "Interactive 64x64 magnified patch and 8x8 block microscope",
+      "IEEE 754 fp16 metadata and bitstream storage cost breakdown"
+    ]
+  }
+  </script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2318181b'/%3E%3Crect x='6' y='6' width='8' height='8' rx='2' fill='%23d97706'/%3E%3Crect x='18' y='6' width='8' height='8' rx='2' fill='%2360a5fa'/%3E%3Crect x='6' y='18' width='8' height='8' rx='2' fill='%2360a5fa'/%3E%3Crect x='18' y='18' width='8' height='8' rx='2' fill='%23d97706'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -93,8 +135,8 @@
       <div class="ctl ctl-source">
         <span class="lbl">Source</span>
         <div class="btn-group">
-          <button type="button" class="btn" id="sample" aria-pressed="true">Nebula</button>
-          <button type="button" class="btn" id="wizard" aria-pressed="false">Wizard</button>
+          <button type="button" class="btn" id="sample" aria-pressed="false">Nebula</button>
+          <button type="button" class="btn" id="wizard" aria-pressed="true">Wizard</button>
           <button type="button" class="btn btn-upload" id="pick" aria-pressed="false">Upload…</button>
           <input id="file" type="file" accept="image/*" hidden>
         </div>
