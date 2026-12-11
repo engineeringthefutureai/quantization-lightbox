@@ -1,0 +1,30 @@
+# Quantization Lightbox
+
+> Weight quantization, shown on pixels. An interactive, client-side visualizer that treats an image's RGB color channels like an LLM weight tensor and compresses them to 1–8 bits across uniform, block-wise, error-diffusion, and mixed-precision quantization schemes.
+
+Canonical URL: https://quantization-lightbox.engineeringthefuture.ai/
+
+Quantization Lightbox is a zero-dependency static web application (vanilla HTML, CSS, and JavaScript) that runs entirely in the browser. Images are scaled to at most 900 pixels wide on an HTML5 Canvas and quantized per channel in real time, making low-bit LLM quantization trade-offs directly visible.
+
+## Quantization Schemes Compared
+
+- **Original (`8-bit source`)**: Full-precision 8-bit RGB reference standing in for FP16/BF16 weights.
+- **Naive uniform grid (`per-tensor INTb`)**: Round-to-nearest over one global 0–255 range with zero metadata overhead; highlights how outliers crush low-magnitude detail.
+- **Block-wise scale (`≈ Q2_K / Q3_K / Q4_1 / Q5_1 / Q6_K / Q8_0`)**: Partitions each channel into 4×4, 8×8, or 16×16 tiles, storing a per-block IEEE 754 fp16 minimum (`m`) and step (`s`) so dim regions retain local resolution.
+- **Block + error diffusion (`≈ GPTQ`)**: Uses the same block grid with a Floyd–Steinberg error-diffusion kernel pushing rounding residuals onto unquantized neighbors.
+- **Mixed precision (`≈ Q4_K_M / UD-IQ1 dynamic`)**: Ranks blocks by luminance standard deviation, giving the highest-variance quarter +1 bit and the flattest quarter −1 bit at the same average bit budget.
+- **Mixed + diffusion (`≈ EXL2`)**: Combines variance-allocated mixed bit-widths with Floyd–Steinberg error diffusion for minimal error per bit.
+
+## Workspace Views & Controls
+
+- **Lightbox**: Side-by-side specimen grid with live Bits/value, RMSE, and PSNR readouts, plus a 3× magnified 64×64 inspection patch. Clicking any specimen moves the inspection window.
+- **Block Math**: Inside-one-block walkthrough showing fp16 `m` and `s` metadata, integer codes `q`, reconstructed values `m + q × s`, and packed bitstream layout for the red channel.
+- **Block Microscope**: 24×24 context magnified 8× around the focused 8×8 block with per-channel (Red, Green, Blue) selection and per-scheme code, reconstruction, and error inspection.
+- **Cost & Notes**: Full-image payload vs. metadata bit-cost table, compression ratios, and notes mapping 2D image blocks to GGUF (`Q4_0`, `Q4_K`), GPTQ, and `imatrix`.
+- **Interactive Controls**: 1–8 bit precision slider (default: 2-bit), block size selector (4×4, 8×8, 16×16; default: 8×8), Image vs. Error map view (MAE heatmap capped at 0.15), built-in Wizard (default) and Nebula samples, custom local image upload / drag-and-drop (PNG, JPG, WebP, AVIF), and light/dark theme toggle.
+
+## Links & Assets
+
+- [Live Application](https://quantization-lightbox.engineeringthefuture.ai/): Interactive Quantization Lightbox web app.
+- [XML Sitemap](https://quantization-lightbox.engineeringthefuture.ai/sitemap.xml): Search engine sitemap.
+- [GitHub Repository](https://github.com/engineeringthefutureai/quantization-lightbox): Source code (`index.html`, `app.js`, `style.css`, `wizard.png`, `sample.png`, `README.md`).

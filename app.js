@@ -1,4 +1,5 @@
 const SAMPLE = "sample.png", WIZARD = "wizard.png";
+const WIZARD_FOCUS = [0.42, 0.478]; // wizard's right eye (viewer's left), normalized [x/W, y/H]
 const params = new URLSearchParams(window.location.search);
 const hideOrangeFrame =
   params.get("frame") === "0" ||
@@ -152,7 +153,7 @@ if ($("themeToggle")) {
 
 // ---------- loading ----------
 function loadFile(f) { const u = URL.createObjectURL(f); loadURL(u, () => URL.revokeObjectURL(u)); }
-function loadURL(url, done) {
+function loadURL(url, done, focus = url === WIZARD ? WIZARD_FOCUS : null) {
   const img = new Image();
   img.onload = () => {
     const s = Math.min(1, MAXW / img.naturalWidth);
@@ -162,7 +163,13 @@ function loadURL(url, done) {
     const src = x.getImageData(0, 0, W, H), d = src.data, n = W * H;
     const ch = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
     for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) ch[k][i] = d[i * 4 + k] / 255;
-    Object.assign(state, {W, H, ch, src, focus: null});
+    const resolvedFocus = focus
+      ? [
+          Math.max(0, Math.min(W - 1, Math.round(focus[0] <= 1 ? focus[0] * W : focus[0]))),
+          Math.max(0, Math.min(H - 1, Math.round(focus[1] <= 1 ? focus[1] * H : focus[1]))),
+        ]
+      : null;
+    Object.assign(state, {W, H, ch, src, focus: resolvedFocus});
     for (const m of METHODS) { cards[m.id].cv.width = W; cards[m.id].cv.height = H; }
     done && done(); compute();
   };
@@ -711,4 +718,5 @@ $("scope").addEventListener("click", async e => {
 
 
 
-loadURL(SAMPLE);
+setActiveSource("wizard");
+loadURL(WIZARD);
