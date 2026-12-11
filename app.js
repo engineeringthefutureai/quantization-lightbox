@@ -35,7 +35,7 @@ const TAGS = {
   mixed: b => b === 1 ? "≈ UD-IQ1 dynamic" : b === 2 ? "≈ Q2_K mix" : b <= 5 ? `≈ Q${b}_K_M` : "no GGUF mix at this width",
   mixdiff: (b, bpv) => `≈ EXL2 ${bpv}bpw`,
 };
-const state = {bits:2, B:8, view:"img", W:0, H:0, ch:null, out:{}, cost:{}, focus:null};
+const state = {bits:2, B:8, view:"img", tab:"lightbox", W:0, H:0, ch:null, grids:null, out:{}, cost:{}, focus:null};
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString("en-US");
 const kb = bits => (bits / 8 / 1024).toLocaleString("en-US", {maximumFractionDigits: 1}) + " KiB";
@@ -51,9 +51,14 @@ for (const m of METHODS) {
   grid.appendChild(el);
   const cv = el.querySelector("canvas");
   cv.addEventListener("click", e => {
+    if (!state.ch) return;
     const r = cv.getBoundingClientRect();
-    state.focus = [Math.min(state.W - 1, Math.floor((e.clientX - r.left) / r.width * state.W)), Math.min(state.H - 1, Math.floor((e.clientY - r.top) / r.height * state.H))];
-    drawMarkers(); drawStrip(); inspect();
+    state.focus = [
+      Math.max(0, Math.min(state.W - 1, Math.floor((e.clientX - r.left) / r.width * state.W))),
+      Math.max(0, Math.min(state.H - 1, Math.floor((e.clientY - r.top) / r.height * state.H))),
+    ];
+    drawMarkers(); drawStrip();
+    dirty.math = true; dirty.microscope = true;
   });
   const fig = document.createElement("figure");
   fig.innerHTML = `<canvas width="${WIN}" height="${WIN}"></canvas><figcaption>${m.name}</figcaption>`;
@@ -68,9 +73,13 @@ function segment(id, key, parse) {
     const b = e.target.closest("button"); if (!b) return;
     seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
     state[key] = parse(b.dataset.v);
-    if (key === "view") render();
-    else if (key === "mch" || key === "mview") microscope();
-    else schedule();
+    if (key === "view") {
+      if (state.tab === "lightbox") { render(); dirty.lightbox = false; }
+      else dirty.lightbox = true;
+    } else if (key === "mch" || key === "mview") {
+      if (state.tab === "microscope") { microscope(); dirty.microscope = false; }
+      else dirty.microscope = true;
+    } else schedule();
   });
 }
 function syncBitsSlider() {
@@ -78,6 +87,7 @@ function syncBitsSlider() {
   el.style.setProperty("--pct", ((v - min) / (max - min) * 100).toFixed(2) + "%");
   $("bitsOut").textContent = v;
 }
+let activeSource = "wizard";
 function setActiveSource(id) {
   ["sample", "wizard", "pick"].forEach(k => {
     const el = $(k);
@@ -89,7 +99,11 @@ segment("viewSeg", "view", String);
 syncBitsSlider();
 $("bits").addEventListener("input", () => { state.bits = +$("bits").value; syncBitsSlider(); schedule(); });
 $("pick").onclick = () => $("file").click();
-$("file").onchange = e => { if (e.target.files[0]) { setActiveSource("pick"); loadFile(e.target.files[0]); } };
+$("file").onchange = e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (f) { setActiveSource("pick"); loadFile(f); }
+};
 $("sample").onclick = () => { setActiveSource("sample"); loadURL(SAMPLE); };
 $("wizard").onclick = () => { setActiveSource("wizard"); loadURL(WIZARD); };
 
@@ -116,17 +130,49 @@ addEventListener("drop", e => {
 });
 
 // ---------- workspace tabs & theme ----------
-function setTab(name) {
+const dirty = {lightbox: false, math: false, microscope: false, cost: false};
+function renderTab(name) {
+  if (!state.ch) return;
+  if (name === "lightbox") { render(); dirty.lightbox = false; }
+  else if (name === "math") { updateFocusLabels(); explain(); inspect(); dirty.math = false; }
+  else if (name === "microscope") { microscope(); dirty.microscope = false; }
+  else if (name === "cost") { costTable(); dirty.cost = false; }
+}
+function setTab(name, focusTab = false) {
   const tabs = $("workspaceTabs");
   if (!tabs) return;
-  tabs.querySelectorAll('[role="tab"]').forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
+  state.tab = name;
+  tabs.querySelectorAll('[role="tab"]').forEach(b => {
+    const active = b.dataset.tab === name;
+    b.setAttribute("aria-selected", active);
+    b.tabIndex = active ? 0 : -1;
+    if (active && focusTab) b.focus();
+  });
   document.querySelectorAll(".tab-panel").forEach(p => { p.hidden = p.dataset.panel !== name; });
+  if (state.ch && dirty[name]) renderTab(name);
   window.scrollTo({top: 0, behavior: "smooth"});
 }
 if ($("workspaceTabs")) {
-  $("workspaceTabs").addEventListener("click", e => {
+  const tablist = $("workspaceTabs");
+  tablist.querySelectorAll('[role="tab"]').forEach(b => {
+    b.tabIndex = b.dataset.tab === state.tab ? 0 : -1;
+  });
+  tablist.addEventListener("click", e => {
     const b = e.target.closest('[role="tab"]');
     if (b) setTab(b.dataset.tab);
+  });
+  tablist.addEventListener("keydown", e => {
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+    const idx = tabs.indexOf(e.target.closest('[role="tab"]'));
+    if (idx < 0) return;
+    let next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % tabs.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    else return;
+    e.preventDefault();
+    setTab(tabs[next].dataset.tab, true);
   });
 }
 document.querySelectorAll("[data-jump]").forEach(b => {
@@ -134,30 +180,70 @@ document.querySelectorAll("[data-jump]").forEach(b => {
 });
 
 const isDark = () => document.documentElement.dataset.theme === "dark";
-function applyTheme(theme) {
+function applyTheme(theme, persist = true) {
   document.documentElement.dataset.theme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", theme === "dark" ? "#111214" : "#f6f5f1");
-  try { localStorage.setItem("ql-theme", theme); } catch {}
+  const btn = $("themeToggle");
+  if (btn) btn.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+  if (persist) { try { localStorage.setItem("ql-theme", theme); } catch {} }
 }
-try {
-  const saved = localStorage.getItem("ql-theme");
-  if (saved === "dark" || saved === "light") applyTheme(saved);
-} catch {}
+{
+  let initial = isDark() ? "dark" : "light";
+  try {
+    const saved = localStorage.getItem("ql-theme");
+    if (saved === "dark" || saved === "light") initial = saved;
+  } catch {}
+  applyTheme(initial, false);
+}
 if ($("themeToggle")) {
   $("themeToggle").addEventListener("click", () => {
     applyTheme(isDark() ? "light" : "dark");
-    if (state.ch) microscope();
+    if (state.ch) {
+      if (state.tab === "microscope") { microscope(); dirty.microscope = false; }
+      else dirty.microscope = true;
+    }
   });
 }
 
 // ---------- loading ----------
-function loadFile(f) { const u = URL.createObjectURL(f); loadURL(u, () => URL.revokeObjectURL(u)); }
-function loadURL(url, done, focus = url === WIZARD ? WIZARD_FOCUS : null) {
+let loadSeq = 0, statusTimer = 0;
+function showLoadError(msg) {
+  console.error(msg);
+  let el = $("loadError");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "loadError";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.style.cssText = "position:fixed;bottom:20px;right:20px;z-index:200;max-width:340px;padding:10px 14px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface);color:var(--fg);box-shadow:var(--shadow-md);font:500 13px/1.4 var(--f-sans);";
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { el.hidden = true; }, 5000);
+}
+function clearLoadError() {
+  clearTimeout(statusTimer);
+  const el = $("loadError");
+  if (el) el.hidden = true;
+}
+function loadFile(f) { const u = URL.createObjectURL(f); loadURL(u, () => URL.revokeObjectURL(u), null, "pick"); }
+function loadURL(url, done, focus = url === WIZARD ? WIZARD_FOCUS : null, source = url === WIZARD ? "wizard" : url === SAMPLE ? "sample" : "pick") {
+  const seq = ++loadSeq;
   const img = new Image();
   img.onload = () => {
+    if (seq !== loadSeq) { done && done(); return; }
+    if (!img.naturalWidth || !img.naturalHeight) {
+      done && done();
+      setActiveSource(activeSource);
+      showLoadError("Could not decode image dimensions. Please try another file.");
+      return;
+    }
+    clearLoadError();
     const s = Math.min(1, MAXW / img.naturalWidth);
-    const W = Math.round(img.naturalWidth * s), H = Math.round(img.naturalHeight * s);
+    const W = Math.max(1, Math.round(img.naturalWidth * s)), H = Math.max(1, Math.round(img.naturalHeight * s));
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const x = c.getContext("2d"); x.drawImage(img, 0, 0, W, H);
     const src = x.getImageData(0, 0, W, H), d = src.data, n = W * H;
@@ -169,9 +255,17 @@ function loadURL(url, done, focus = url === WIZARD ? WIZARD_FOCUS : null) {
           Math.max(0, Math.min(H - 1, Math.round(focus[1] <= 1 ? focus[1] * H : focus[1]))),
         ]
       : null;
-    Object.assign(state, {W, H, ch, src, focus: resolvedFocus});
+    activeSource = source;
+    setActiveSource(source);
+    Object.assign(state, {W, H, ch, focus: resolvedFocus, sel: null});
     for (const m of METHODS) { cards[m.id].cv.width = W; cards[m.id].cv.height = H; }
     done && done(); compute();
+  };
+  img.onerror = () => {
+    done && done();
+    if (seq !== loadSeq) return;
+    setActiveSource(activeSource);
+    showLoadError("Could not load image. Please try another file.");
   };
   img.src = url;
 }
@@ -196,8 +290,8 @@ function blockGrid(v, W, H, B, bitsOf) {
   }
   return {bx, mn, st, Ls};
 }
-function blockQuant(v, W, H, B, bitsOf, diffuse) {
-  const g = blockGrid(v, W, H, B, bitsOf), o = new Float32Array(v.length);
+function blockQuant(v, W, H, B, g, diffuse) {
+  const o = new Float32Array(v.length);
   const w = diffuse ? Float32Array.from(v) : v;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x, b = Math.floor(y / B) * g.bx + Math.floor(x / B);
@@ -267,13 +361,16 @@ function compute() {
     mixdiff: {payload: mixPayload, meta: blockMeta + nb * 2},
   };
   state.mix = mix;
+  const uniGrids = ch.map(v => blockGrid(v, W, H, B, uni));
+  const mixGrids = ch.map(v => blockGrid(v, W, H, B, mix));
+  state.grids = {uni: uniGrids, mix: mixGrids};
   const runs = {
     orig: () => ch,
     naive: () => ch.map(v => naive(v, bits)),
-    block: () => ch.map(v => blockQuant(v, W, H, B, uni, false)),
-    diff: () => ch.map(v => blockQuant(v, W, H, B, uni, true)),
-    mixed: () => ch.map(v => blockQuant(v, W, H, B, mix, false)),
-    mixdiff: () => ch.map(v => blockQuant(v, W, H, B, mix, true)),
+    block: () => ch.map((v, k) => blockQuant(v, W, H, B, uniGrids[k], false)),
+    diff: () => ch.map((v, k) => blockQuant(v, W, H, B, uniGrids[k], true)),
+    mixed: () => ch.map((v, k) => blockQuant(v, W, H, B, mixGrids[k], false)),
+    mixdiff: () => ch.map((v, k) => blockQuant(v, W, H, B, mixGrids[k], true)),
   };
   for (const m of METHODS) {
     const q = runs[m.id](), {err, rmse} = stat(q), c = state.cost[m.id];
@@ -289,7 +386,9 @@ function compute() {
     }
     state.focus = bp;
   }
-  render(); explain(); inspect(); costTable();
+  updateFocusLabels();
+  dirty.lightbox = dirty.math = dirty.microscope = dirty.cost = true;
+  renderTab(state.tab);
 }
 
 // ---------- rendering ----------
@@ -321,23 +420,33 @@ function focusBox() {
   const {W, H} = state, f = focusPt();
   return [Math.max(0, Math.min(W - WIN, f[0] - WIN / 2)), Math.max(0, Math.min(H - WIN, f[1] - WIN / 2))];
 }
-function drawMarkers() {
+function updateFocusLabels() {
   const [x, y] = focusBox();
-  const label = state.focus ? `x ${x + WIN/2}, y ${y + WIN/2}` : "center";
+  const label = state.focus ? `x ${x + WIN / 2}, y ${y + WIN / 2}` : "center";
   $("where").textContent = label;
   if ($("where2")) $("where2").textContent = label;
+}
+function drawMarkers() {
+  const [x, y] = focusBox();
+  const w = Math.min(WIN, state.W - x), h = Math.min(WIN, state.H - y);
+  updateFocusLabels();
   for (const m of METHODS) {
     const {ctx} = cards[m.id]; ctx.putImageData(images[m.id], 0, 0);
     if (!hideOrangeFrame) {
       const lw = Math.max(2, state.W / 300);
-      ctx.strokeStyle = "rgba(0,0,0,0.65)"; ctx.lineWidth = lw + 2; ctx.strokeRect(x + .5, y + .5, WIN, WIN);
-      ctx.strokeStyle = "#eab04d"; ctx.lineWidth = lw; ctx.strokeRect(x + .5, y + .5, WIN, WIN);
+      ctx.strokeStyle = "rgba(0,0,0,0.65)"; ctx.lineWidth = lw + 2; ctx.strokeRect(x + .5, y + .5, w, h);
+      ctx.strokeStyle = "#eab04d"; ctx.lineWidth = lw; ctx.strokeRect(x + .5, y + .5, w, h);
     }
   }
 }
 function drawStrip() {
   const [x, y] = focusBox();
-  for (const m of METHODS) cards[m.id].zcv.getContext("2d").putImageData(images[m.id], -x, -y, x, y, WIN, WIN);
+  const w = Math.min(WIN, state.W - x), h = Math.min(WIN, state.H - y);
+  for (const m of METHODS) {
+    const ctx = cards[m.id].zcv.getContext("2d");
+    ctx.clearRect(0, 0, WIN, WIN);
+    ctx.putImageData(images[m.id], -x, -y, x, y, w, h);
+  }
 }
 
 // ---------- math sections ----------
@@ -375,7 +484,7 @@ function f16(v) { // float32 -> IEEE half bits
   const s = (u >>> 16) & 0x8000, e = ((u >>> 23) & 0xff) - 127 + 15, m = u & 0x7fffff;
   if (e <= 0) { if (e < -10) return s; const mm = (m | 0x800000) >> (1 - e); return s | ((mm + 0x1000) >> 13); }
   if (e >= 31) return s | 0x7c00;
-  return s | (e << 10) | ((m + 0x1000) >> 13);
+  return s | ((e << 10) + ((m + 0x1000) >> 13));
 }
 function h2f(h) {
   const sg = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023;
@@ -387,14 +496,13 @@ function fp(v) { return h2f(f16(v)); }
 const hex16 = v => "0x" + f16(v).toString(16).padStart(4, "0");
 function inspect() {
   if (!state.ch) return;
-  const {W, H, B, bits} = state, v = state.ch[0], L = (1 << bits) - 1;
-  const [fx, fy] = focusPt(), bxi = Math.floor(fx / B), byi = Math.floor(fy / B);
-  const x0 = bxi * B, y0 = byi * B, x1 = Math.min(x0 + B, W), y1 = Math.min(y0 + B, H);
-  let lo = 1, hi = 0;
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const t = v[y * W + x]; lo = Math.min(lo, t); hi = Math.max(hi, t); }
-  lo = fp(lo); hi = Math.max(hi, lo);
-  const s = fp((hi - lo) / L), count = (x1 - x0) * (y1 - y0);
-  const bIdx = byi * Math.ceil(W / B) + bxi, mixBits = state.mix[bIdx];
+  const {W, H, B, bits} = state, v = state.ch[0], g = state.grids.uni[0];
+  const [x0, y0] = patchOrigin(), bxi = x0 / B, byi = y0 / B;
+  const x1 = Math.min(x0 + B, W), y1 = Math.min(y0 + B, H);
+  let hi = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const t = v[y * W + x]; if (t > hi) hi = t; }
+  const bIdx = byi * g.bx + bxi, lo = g.mn[bIdx], s = g.st[bIdx], L = g.Ls[bIdx];
+  const count = (x1 - x0) * (y1 - y0), mixBits = state.mix[bIdx];
   $("blockKv").innerHTML = `
     <dt>Block</dt><dd>column ${bxi}, row ${byi}</dd>
     <dt>Pixels</dt><dd>x ${x0}–${x1 - 1}, y ${y0}–${y1 - 1} (${count} values)</dd>
@@ -404,8 +512,8 @@ function inspect() {
     <dt>Step s</dt><dd style="color:var(--meta)">(M − m) / L = ${s.toFixed(5)} · fp16 ${hex16(s)}</dd>
     <dt>Step in bytes</dt><dd>${(s * 255).toFixed(2)} vs ${(255 / L).toFixed(2)} for the naive grid</dd>
     <dt>Storage</dt><dd>${count} × ${bits} + 32 = ${count * bits + 32} bits, ${((count * bits + 32) / count).toFixed(3)} per value</dd>
-    <dt>Mixed precision</dt><dd>this block gets ${mixBits} bit${mixBits > 1 ? "s" : ""} (${mixBits > bits ? "among the busiest" : mixBits < bits ? "among the flattest" : "middle"} quarter${mixBits === bits ? "s" : ""})</dd>`;
-  const codeBits = count * bits, total = codeBits + 32;
+    <dt>Mixed precision</dt><dd>this block gets ${mixBits} bit${mixBits === 1 ? "" : "s"} (${mixBits > bits ? "among the busiest" : mixBits < bits ? "among the flattest" : "middle"} quarter${mixBits === bits ? "s" : ""})</dd>`;
+  const codeBits = count * bits;
   $("layout").innerHTML = `<div class="ls" style="flex:16">s · 16</div><div class="lm" style="flex:16">m · 16</div><div class="lc" style="flex:${codeBits}">${count} codes × ${bits} = ${codeBits} bits</div>`;
   const n = Math.min(8, x1 - x0); let rows = "", packed = [];
   for (let k = 0; k < n; k++) {
@@ -416,8 +524,8 @@ function inspect() {
   }
   $("rowLabel").textContent = `Top row of the block, first ${n} values (red channel, 0–255 scale)`;
   $("rowTable").innerHTML = `<thead><tr><th>x</th><th>Byte</th><th>(x − m) / s</th><th>Code q</th><th>Binary</th><th>Decoded</th><th>Error</th><th>Naive decodes</th></tr></thead><tbody>${rows}</tbody>`;
-  microscope();
-  $("packed").innerHTML = packed.map(b => `<span>${b}</span>`).join(" ") + `<span class="dim" style="color:var(--muted)"> … ${count - n} more codes</span>`;
+  const rest = count - n;
+  $("packed").innerHTML = packed.map(b => `<span>${b}</span>`).join(" ") + (rest > 0 ? `<span class="dim" style="color:var(--fg-muted)"> … ${rest} more codes</span>` : "");
 }
 
 
@@ -427,8 +535,6 @@ segment("chanSeg", "mch", Number);
 segment("scopeMethodSeg", "mview", String);
 const CH = ["red", "green", "blue"];
 const mixc = (a, b, t) => `rgb(${a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(",")})`;
-const PANEL = [20, 22, 26], AMBER = [234, 176, 77], NEG = [108, 166, 240], POS = [244, 114, 94];
-const esc = t => String(t).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 function chanCell(val, k) {
   const c = [0, 0, 0]; c[k] = Math.round(val);
   const lum = .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
@@ -501,22 +607,35 @@ function drawBitMap() {
   const pad = Math.max(4, W / 120); ctx.strokeRect(x0 - pad, y0 - pad, B + 2 * pad, B + 2 * pad);
   cv.onclick = e => {
     const r = cv.getBoundingClientRect();
-    state.focus = [Math.min(W - 1, Math.floor((e.clientX - r.left) / r.width * W)), Math.min(H - 1, Math.floor((e.clientY - r.top) / r.height * H))];
-    drawMarkers(); drawStrip(); inspect();
+    state.focus = [
+      Math.max(0, Math.min(W - 1, Math.floor((e.clientX - r.left) / r.width * W))),
+      Math.max(0, Math.min(H - 1, Math.floor((e.clientY - r.top) / r.height * H))),
+    ];
+    updateFocusLabels();
+    dirty.lightbox = true; dirty.math = true;
+    microscope(); dirty.microscope = false;
   };
 }
 function drawContext(x0, y0) {
   const {W, H, ch, B: P} = state, N = 3 * P, Z = 192 / N;
   const cx = Math.max(0, Math.min(W - N, x0 - P)), cy = Math.max(0, Math.min(H - N, y0 - P));
-  $("ctxNote").textContent = `${N}×${N} pixels around the block, magnified ${Z}×. The frame marks the ${P}×${P} block inspected below. Pick a channel by clicking its tile.`;
+  const visW = Math.min(N, W - cx), visH = Math.min(N, H - cy);
+  $("ctxNote").textContent = `${visW}×${visH} pixels around the block, magnified ${Z}×. The frame marks the ${P}×${P} block inspected below. Pick a channel by clicking its tile.`;
   const views = [["ctx-c", null], ["ctx-0", 0], ["ctx-1", 1], ["ctx-2", 2]];
   for (const [id, k] of views) {
     const cv = $(id), g = cv.getContext("2d");
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const i = (cy + y) * W + cx + x, c = [0, 0, 0];
-      if (k === null) for (let j = 0; j < 3; j++) c[j] = Math.round(ch[j][i] * 255);
-      else c[k] = Math.round(ch[k][i] * 255);
-      g.fillStyle = `rgb(${c})`; g.fillRect(x * Z, y * Z, Z, Z);
+    g.clearRect(0, 0, cv.width, cv.height);
+    for (let y = 0; y < N; y++) {
+      const py = cy + y;
+      if (py < 0 || py >= H) continue;
+      for (let x = 0; x < N; x++) {
+        const px = cx + x;
+        if (px < 0 || px >= W) continue;
+        const i = py * W + px, c = [0, 0, 0];
+        if (k === null) for (let j = 0; j < 3; j++) c[j] = Math.round(ch[j][i] * 255);
+        else c[k] = Math.round(ch[k][i] * 255);
+        g.fillStyle = `rgb(${c})`; g.fillRect(x * Z, y * Z, Z, Z);
+      }
     }
     const fx = (x0 - cx) * Z, fy = (y0 - cy) * Z;
     g.lineWidth = 4; g.strokeStyle = "rgba(0,0,0,.85)"; g.strokeRect(fx, fy, P * Z, P * Z);
@@ -562,10 +681,20 @@ const LLM_TEXT = {
 
 function patchOrigin() {
   const {W, H, B: P} = state, [fx, fy] = focusPt();
-  return [Math.min(Math.floor(fx / P), Math.floor(W / P) - 1) * P, Math.min(Math.floor(fy / P), Math.floor(H / P) - 1) * P];
+  const maxBx = Math.max(0, Math.floor(W / P) - 1), maxBy = Math.max(0, Math.floor(H / P) - 1);
+  return [Math.min(Math.floor(fx / P), maxBx) * P, Math.min(Math.floor(fy / P), maxBy) * P];
 }
 function microscope() {
-  if (!state.ch || state.W < state.B || state.H < state.B) return;
+  if (!state.ch) return;
+  if (state.W < state.B || state.H < state.B) {
+    $("scopeWhere").textContent = `image too small for ${state.B}×${state.B} block (${state.W}×${state.H})`;
+    $("scope").innerHTML = `<p class="note">Upload an image at least ${state.B}×${state.B} pixels (or pick a smaller block size) to inspect a full block here.</p>`;
+    for (const id of ["ctx-c", "ctx-0", "ctx-1", "ctx-2"]) {
+      const cv = $(id);
+      if (cv) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+    }
+    return;
+  }
   const {W, H, B, bits} = state, k = state.mch, v = state.ch[k];
   const P = B, NN = P * P, [x0, y0] = patchOrigin();
   if (state.sel && state.sel.i >= NN) state.sel = null;
@@ -573,8 +702,7 @@ function microscope() {
   drawContext(x0, y0);
   const at = (arr, i) => arr[(y0 + Math.floor(i / P)) * W + x0 + (i % P)];
   const orig = Array.from({length: NN}, (_, i) => Math.round(at(v, i) * 255));
-  const nb = Math.ceil(W / B) * Math.ceil(H / B), bx = Math.ceil(W / B);
-  const grids = {uni: blockGrid(v, W, H, B, new Int32Array(nb).fill(bits)), mix: blockGrid(v, W, H, B, state.mix)};
+  const grids = {uni: state.grids.uni[k], mix: state.grids.mix[k]}, bx = grids.uni.bx;
   const blockOf = i => Math.floor((y0 + Math.floor(i / P)) / B) * bx + Math.floor((x0 + (i % P)) / B);
   const sel = state.sel;
 

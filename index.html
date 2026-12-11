@@ -58,6 +58,17 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap">
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("ql-theme") === "dark") {
+          document.documentElement.dataset.theme = "dark";
+          const meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", "#111214");
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -88,10 +99,10 @@
 
     <div class="topbar-actions">
       <nav class="tabs" id="workspaceTabs" role="tablist" aria-label="Workspace views">
-        <button type="button" role="tab" data-tab="lightbox" aria-selected="true">Lightbox</button>
-        <button type="button" role="tab" data-tab="math" aria-selected="false">Block Math</button>
-        <button type="button" role="tab" data-tab="microscope" aria-selected="false">Microscope</button>
-        <button type="button" role="tab" data-tab="cost" aria-selected="false">Cost &amp; Notes</button>
+        <button type="button" role="tab" id="tab-btn-lightbox" data-tab="lightbox" aria-controls="tab-lightbox" aria-selected="true" tabindex="0">Lightbox</button>
+        <button type="button" role="tab" id="tab-btn-math" data-tab="math" aria-controls="tab-math" aria-selected="false" tabindex="-1">Block Math</button>
+        <button type="button" role="tab" id="tab-btn-microscope" data-tab="microscope" aria-controls="tab-microscope" aria-selected="false" tabindex="-1">Microscope</button>
+        <button type="button" role="tab" id="tab-btn-cost" data-tab="cost" aria-controls="tab-cost" aria-selected="false" tabindex="-1">Cost &amp; Notes</button>
       </nav>
 
       <button type="button" class="icon-btn" id="themeToggle" aria-label="Toggle dark mode" title="Toggle light / dark mode">
@@ -145,7 +156,7 @@
   </div>
 
   <!-- TAB 1: LIGHTBOX -->
-  <main class="tab-panel" id="tab-lightbox" data-panel="lightbox" role="tabpanel">
+  <main class="tab-panel" id="tab-lightbox" data-panel="lightbox" role="tabpanel" aria-labelledby="tab-btn-lightbox">
     <div class="intro-row">
       <p class="intro-copy">Each panel treats color channels like an LLM weight tensor and compresses them to low bit-width. Click any specimen to move the inspection window.</p>
       <div class="legend" id="legend" hidden>
@@ -175,7 +186,7 @@
   </main>
 
   <!-- TAB 2: BLOCK MATH -->
-  <section class="tab-panel" id="tab-math" data-panel="math" role="tabpanel" hidden>
+  <section class="tab-panel" id="tab-math" data-panel="math" role="tabpanel" aria-labelledby="tab-btn-math" hidden>
     <div class="sechead">
       <h2>Inside one block</h2>
       <p class="lede">Focus at <span class="mono chip" id="where2">center</span> · red channel values on the 0–255 scale</p>
@@ -234,7 +245,7 @@
   </section>
 
   <!-- TAB 3: MICROSCOPE -->
-  <section class="tab-panel" id="tab-microscope" data-panel="microscope" role="tabpanel" hidden>
+  <section class="tab-panel" id="tab-microscope" data-panel="microscope" role="tabpanel" aria-labelledby="tab-btn-microscope" hidden>
     <div class="sechead sechead-row">
       <div>
         <h2>Block microscope</h2>
@@ -275,7 +286,7 @@
   </section>
 
   <!-- TAB 4: COST & NOTES -->
-  <section class="tab-panel" id="tab-cost" data-panel="cost" role="tabpanel" hidden>
+  <section class="tab-panel" id="tab-cost" data-panel="cost" role="tabpanel" aria-labelledby="tab-btn-cost" hidden>
     <div class="sechead">
       <h2>What each version costs</h2>
       <p class="lede">Totals for the whole image at the current settings. Bits per value is total bits divided by values (width × height × 3).</p>
